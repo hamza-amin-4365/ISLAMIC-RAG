@@ -1,0 +1,1 @@
+"""REST API for Islamic RAG system."""
