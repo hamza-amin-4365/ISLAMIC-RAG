@@ -51,10 +51,14 @@ class Config:
     """Configuration manager for Islamic RAG system."""
     
     def __init__(self, config_path: Optional[str] = None):
-        # Resolve the config path relative to the current file's directory
-        current_file_path = Path(__file__).parent.parent.resolve()
-        self.config_path = current_file_path / "config" / "config.yaml"
-        
+        # Resolve the config path relative to the project root
+        if config_path:
+            self.config_path = Path(config_path)
+        else:
+            # Go up from islamicRAG/core/config.py to project root, then to config/config.yaml
+            current_file_path = Path(__file__).parent.parent.parent.resolve()
+            self.config_path = current_file_path / "config" / "config.yaml"
+
         self._config = self._load_config()
     
     def _load_config(self) -> Dict[str, Any]:
@@ -99,7 +103,6 @@ class Config:
     
     @property
     def llm(self) -> LLMConfig:
-        print("LLM config:", self._config.get('llm', {}))
         return LLMConfig(**self._config.get('llm', {}))
     
     @property
@@ -110,8 +113,3 @@ class Config:
         """Get configuration value by key."""
         return self._config.get(key, default)
     
-if __name__ == "__main__":
-    cfg = Config()
-    print("Loaded config:", cfg._config)
-    print("Gemini API Key from property:", cfg.api_keys.gemini_api_key)
-    print("Gemini API Key from raw config:", cfg._config.get('api_keys', {}).get('gemini_api_key'))

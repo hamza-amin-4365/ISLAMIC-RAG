@@ -1,4 +1,4 @@
-"""Islamic text-aware chunking strategies."""
+"""English Quran text-aware chunking strategies."""
 
 import re
 from typing import List, Dict, Any
@@ -7,27 +7,25 @@ from ..core.config import ChunkingConfig
 
 
 class IslamicChunker:
-    """Chunker specialized for Islamic texts (Quran, Hadith, etc.)."""
-    
+    """Chunker specialized for English Islamic texts (primarily Quran)."""
+
     def __init__(self, config: ChunkingConfig):
         self.config = config
-        
-        # Patterns for Islamic text structures
+
+        # Patterns for English Quran text structures
         self.verse_pattern = re.compile(r'(\d+:\d+|\{\d+\}|\(\d+\))')
-        self.hadith_pattern = re.compile(r'(حدثنا|أخبرنا|عن|قال|رواه|صحيح|حسن|ضعيف)')
-        self.chapter_pattern = re.compile(r'(سورة|باب|كتاب|فصل)')
+        self.chapter_pattern = re.compile(r'(Chapter|Surah|Sura)\s+\d+', re.IGNORECASE)
+        self.page_pattern = re.compile(r'--- Page \d+ ---')
     
     def chunk_text(self, text: str, metadata: Dict[str, Any] = None) -> List[Dict[str, Any]]:
-        """Chunk text using Islamic-aware strategies."""
+        """Chunk text using English Quran-aware strategies."""
         if metadata is None:
             metadata = {}
-            
+
         text_type = metadata.get('type', 'general')
-        
+
         if text_type == 'quran':
             return self._chunk_quran(text, metadata)
-        elif text_type == 'hadith':
-            return self._chunk_hadith(text, metadata)
         else:
             return self._chunk_general(text, metadata)
     
@@ -71,26 +69,7 @@ class IslamicChunker:
         
         return chunks
     
-    def _chunk_hadith(self, text: str, metadata: Dict[str, Any]) -> List[Dict[str, Any]]:
-        """Chunk Hadith text respecting hadith structure."""
-        chunks = []
-        
-        if self.config.respect_hadith_structure:
-            # Split by hadith boundaries
-            hadiths = self._split_by_hadith(text)
-            
-            for hadith_text in hadiths:
-                if len(hadith_text.split()) > self.config.chunk_size:
-                    # Split large hadith into smaller chunks
-                    sub_chunks = self._chunk_by_sentences(hadith_text)
-                    for sub_chunk in sub_chunks:
-                        chunks.append(self._create_chunk(sub_chunk, metadata))
-                else:
-                    chunks.append(self._create_chunk(hadith_text, metadata))
-        else:
-            chunks = self._chunk_general(text, metadata)
-        
-        return chunks
+
     
     def _chunk_general(self, text: str, metadata: Dict[str, Any]) -> List[Dict[str, Any]]:
         """General chunking strategy."""
@@ -119,48 +98,30 @@ class IslamicChunker:
         
         return verses
     
-    def _split_by_hadith(self, text: str) -> List[str]:
-        """Split text by hadith boundaries."""
-        # Look for hadith indicators
-        parts = self.hadith_pattern.split(text)
-        hadiths = []
-        
-        current_hadith = ""
-        for part in parts:
-            if self.hadith_pattern.match(part):
-                if current_hadith.strip():
-                    hadiths.append(current_hadith.strip())
-                current_hadith = part
-            else:
-                current_hadith += " " + part
-        
-        if current_hadith.strip():
-            hadiths.append(current_hadith.strip())
-        
-        return hadiths
+
     
     def _chunk_by_sentences(self, text: str) -> List[str]:
-        """Chunk text by sentences."""
-        sentences = re.split(r'[.!?؟۔]', text)
+        """Chunk text by sentences for English text."""
+        sentences = re.split(r'[.!?]', text)
         chunks = []
         current_chunk = ""
-        
+
         for sentence in sentences:
             sentence = sentence.strip()
             if not sentence:
                 continue
-                
+
             potential_chunk = current_chunk + " " + sentence if current_chunk else sentence
-            
+
             if len(potential_chunk.split()) > self.config.chunk_size and current_chunk:
                 chunks.append(current_chunk.strip())
                 current_chunk = sentence
             else:
                 current_chunk = potential_chunk
-        
+
         if current_chunk.strip():
             chunks.append(current_chunk.strip())
-        
+
         return chunks
     
     def _create_chunk(self, text: str, metadata: Dict[str, Any]) -> Dict[str, Any]:

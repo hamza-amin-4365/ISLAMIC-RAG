@@ -1,4 +1,4 @@
-"""Google Gemini client for Islamic RAG system."""
+"""Google Gemini client for English Islamic RAG system."""
 
 from typing import Dict, Any
 import google.generativeai as genai
@@ -51,7 +51,7 @@ class GeminiClient:
                 return response.text.strip()
             else:
                 logger.warning("Empty response from Gemini")
-                return "عذراً، لم أتمكن من إنتاج إجابة مناسبة."
+                return "Sorry, I couldn't generate an appropriate response."
                 
         except Exception as e:
             logger.error(f"Failed to generate response: {e}")
@@ -60,28 +60,28 @@ class GeminiClient:
     def _build_prompt(self, question: str, context: str) -> str:
         """Build the prompt for Gemini."""
         prompt = f"""
-السياق المرجعي:
+Reference Context:
 {context}
 
-السؤال: {question}
+Question: {question}
 
-تعليمات:
-- استخدم السياق المرجعي المقدم للإجابة على السؤال
-- إذا كان السؤال يتعلق بآية قرآنية، اذكر رقم السورة والآية
-- إذا كان السؤال يتعلق بحديث، اذكر المصدر إن أمكن
-- كن دقيقاً ومحترماً في إجابتك
-- إذا لم تجد إجابة في السياق المقدم، اذكر ذلك بوضوح
+Instructions:
+- Use the provided reference context to answer the question
+- If the question relates to a Quranic verse, mention the chapter and verse number
+- Be accurate and respectful in your response
+- If you cannot find an answer in the provided context, state that clearly
+- Focus on providing guidance based on the English Quranic teachings
 
-الإجابة:
+Answer:
 """
         return prompt
     
     def health_check(self) -> Dict[str, Any]:
         """Perform health check on Gemini client."""
         try:
-            # Test with a simple prompt
-            test_response = self.model.generate_content("اختبار")
-            
+            # Test with a simple English prompt
+            test_response = self.model.generate_content("Test")
+
             return {
                 "status": "healthy",
                 "model_name": self.config.model_name,

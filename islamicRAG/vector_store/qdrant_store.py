@@ -162,7 +162,6 @@ class QdrantVectorStore:
         """Perform health check on vector store."""
         try:
             # Test connection
-            collections = self.client.get_collections()
             collection_info = self.get_collection_info()
             
             return {

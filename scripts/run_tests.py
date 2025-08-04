@@ -8,7 +8,7 @@ import sys
 def run_tests():
     """Run all tests."""
     test_commands = [
-        ["python", "-m", "pytest", "tests/", "-v"],
+        ["python", "-m", "pytest", "../tests/", "-v"],
         ["python", "-m", "pytest", "tests/", "--cov=islamicRAG", "--cov-report=html"]
     ]
     

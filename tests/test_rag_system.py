@@ -16,8 +16,8 @@ class TestIslamicRAG:
         config = Mock(spec=Config)
         config.api_keys.gemini_api_key = "test_key"
         config.embeddings.model_name = "test_model"
-        config.vector_store.host = "localhost"
-        config.llm.model_name = "gemini-1.5-pro"
+        config.vector_store.url = "test_url"
+        config.llm.model_name = "gemini-2.0-flash"
         config.chunking.strategy = "islamic_aware"
         return config
     

@@ -1,17 +1,15 @@
-"""Embedding manager for Islamic texts with Arabic optimization."""
+"""Embedding manager for English Islamic texts."""
 
 from typing import List, Union, Dict, Any
 import torch
 from sentence_transformers import SentenceTransformer
 from loguru import logger
-import arabic_reshaper
-from bidi.algorithm import get_display
 
 from ..core.config import EmbeddingsConfig
 
 
 class EmbeddingManager:
-    """Manages embeddings for Islamic texts with Arabic text optimization."""
+    """Manages embeddings for English Islamic texts."""
     
     def __init__(self, config: EmbeddingsConfig):
         self.config = config
@@ -30,17 +28,13 @@ class EmbeddingManager:
             logger.error(f"Failed to load embedding model: {e}")
             raise
     
-    def _preprocess_arabic_text(self, text: str) -> str:
-        """Preprocess Arabic text for better embedding quality."""
-        try:
-            # Reshape Arabic text for proper display
-            reshaped_text = arabic_reshaper.reshape(text)
-            # Apply bidirectional algorithm
-            display_text = get_display(reshaped_text)
-            return display_text
-        except Exception as e:
-            logger.warning(f"Arabic preprocessing failed: {e}")
-            return text
+    def _preprocess_text(self, text: str) -> str:
+        """Preprocess English text for better embedding quality."""
+        # Simple text cleaning for English text
+        text = text.strip()
+        # Remove excessive whitespace
+        text = ' '.join(text.split())
+        return text
     
     def embed_text(self, text: Union[str, List[str]]) -> Union[List[float], List[List[float]]]:
         """Generate embeddings for text(s)."""
@@ -51,8 +45,8 @@ class EmbeddingManager:
             single_text = False
             
         try:
-            # Preprocess Arabic texts
-            processed_texts = [self._preprocess_arabic_text(t) for t in text]
+            # Preprocess English texts
+            processed_texts = [self._preprocess_text(t) for t in text]
             
             # Generate embeddings
             embeddings = self.model.encode(
@@ -83,9 +77,9 @@ class EmbeddingManager:
     def health_check(self) -> Dict[str, Any]:
         """Perform health check on embedding manager."""
         try:
-            # Test embedding generation
-            test_embedding = self.embed_text("بسم الله الرحمن الرحيم")
-            
+            # Test embedding generation with English text
+            test_embedding = self.embed_text("In the name of Allah, the Most Gracious, the Most Merciful")
+
             return {
                 "status": "healthy",
                 "model_name": self.config.model_name,

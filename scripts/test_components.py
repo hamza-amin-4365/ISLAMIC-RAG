@@ -2,7 +2,6 @@
 """Test script to verify each component is working."""
 
 import sys
-import os
 from pathlib import Path
 
 # Add the project root to Python path

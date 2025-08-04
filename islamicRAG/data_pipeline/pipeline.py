@@ -1,11 +1,9 @@
-"""Data ingestion pipeline for Islamic texts."""
+"""PDF ingestion pipeline for English Islamic texts."""
 
-import json
-import csv
-import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import List, Dict, Any
 from loguru import logger
+import PyPDF2
 
 from ..chunking.islamic_chunker import IslamicChunker
 from ..embeddings.embedding_manager import EmbeddingManager
@@ -14,7 +12,7 @@ from ..core.config import Config
 
 
 class DataPipeline:
-    """Data ingestion pipeline for Islamic texts."""
+    """PDF ingestion pipeline for English Islamic texts."""
     
     def __init__(self, chunker: IslamicChunker, embedding_manager: EmbeddingManager, 
                  vector_store: QdrantVectorStore, config: Config):
@@ -24,101 +22,61 @@ class DataPipeline:
         self.config = config
     
     def ingest(self, data_path: str, data_type: str) -> None:
-        """Ingest data from file."""
+        """Ingest PDF data from file."""
         try:
-            logger.info(f"Starting data ingestion from {data_path}")
-            
-            # Load data
-            documents = self._load_data(data_path, data_type)
-            
+            logger.info(f"Starting PDF ingestion from {data_path}")
+
+            # Load PDF data
+            documents = self._load_pdf(data_path, data_type)
+
             # Process documents in batches
             batch_size = self.config.get('data_pipeline', {}).get('batch_size', 100)
-            
+
             for i in range(0, len(documents), batch_size):
                 batch = documents[i:i + batch_size]
                 self._process_batch(batch)
                 logger.info(f"Processed batch {i//batch_size + 1}/{(len(documents)-1)//batch_size + 1}")
-            
+
             logger.info(f"Successfully ingested {len(documents)} documents")
-            
+
         except Exception as e:
-            logger.error(f"Data ingestion failed: {e}")
+            logger.error(f"PDF ingestion failed: {e}")
             raise
     
-    def _load_data(self, data_path: str, data_type: str) -> List[Dict[str, Any]]:
-        """Load data from file based on format."""
+
+
+    def _load_pdf(self, data_path: str, data_type: str) -> List[Dict[str, Any]]:
+        """Load PDF file and extract text."""
         file_path = Path(data_path)
-        
+
         if not file_path.exists():
-            raise FileNotFoundError(f"Data file not found: {data_path}")
-        
-        if file_path.suffix.lower() == '.json':
-            return self._load_json(file_path)
-        elif file_path.suffix.lower() == '.jsonl':
-            return self._load_jsonl(file_path)
-        elif file_path.suffix.lower() == '.csv':
-            return self._load_csv(file_path)
-        elif file_path.suffix.lower() == '.xml':
-            return self._load_xml(file_path)
-        elif file_path.suffix.lower() == '.txt':
-            return self._load_txt(file_path, data_type)
-        else:
-            raise ValueError(f"Unsupported file format: {file_path.suffix}")
-    
-    def _load_json(self, file_path: Path) -> List[Dict[str, Any]]:
-        """Load JSON file."""
-        with open(file_path, 'r', encoding='utf-8') as f:
-            data = json.load(f)
-        
-        if isinstance(data, list):
-            return data
-        else:
-            return [data]
-    
-    def _load_jsonl(self, file_path: Path) -> List[Dict[str, Any]]:
-        """Load JSONL file."""
-        documents = []
-        with open(file_path, 'r', encoding='utf-8') as f:
-            for line in f:
-                if line.strip():
-                    documents.append(json.loads(line))
-        return documents
-    
-    def _load_csv(self, file_path: Path) -> List[Dict[str, Any]]:
-        """Load CSV file."""
-        documents = []
-        with open(file_path, 'r', encoding='utf-8') as f:
-            reader = csv.DictReader(f)
-            for row in reader:
-                documents.append(row)
-        return documents
-    
-    def _load_xml(self, file_path: Path) -> List[Dict[str, Any]]:
-        """Load XML file."""
-        tree = ET.parse(file_path)
-        root = tree.getroot()
-        
-        documents = []
-        for elem in root:
-            doc = {}
-            for child in elem:
-                doc[child.tag] = child.text
-            documents.append(doc)
-        
-        return documents
-    
-    def _load_txt(self, file_path: Path, data_type: str) -> List[Dict[str, Any]]:
-        """Load plain text file."""
-        with open(file_path, 'r', encoding='utf-8') as f:
-            content = f.read()
-        
-        return [{
-            'content': content,
-            'metadata': {
-                'source': str(file_path),
-                'type': data_type
-            }
-        }]
+            raise FileNotFoundError(f"PDF file not found: {data_path}")
+
+        if file_path.suffix.lower() != '.pdf':
+            raise ValueError(f"Expected PDF file, got: {file_path.suffix}")
+
+        try:
+            with open(file_path, 'rb') as f:
+                pdf_reader = PyPDF2.PdfReader(f)
+                content = ""
+
+                for page_num, page in enumerate(pdf_reader.pages):
+                    page_text = page.extract_text()
+                    if page_text.strip():
+                        content += f"\n--- Page {page_num + 1} ---\n{page_text}\n"
+
+                return [{
+                    'content': content.strip(),
+                    'metadata': {
+                        'source': str(file_path),
+                        'type': data_type,
+                        'total_pages': len(pdf_reader.pages)
+                    }
+                }]
+
+        except Exception as e:
+            logger.error(f"Failed to extract text from PDF {file_path}: {e}")
+            raise
     
     def _process_batch(self, documents: List[Dict[str, Any]]) -> None:
         """Process a batch of documents."""
