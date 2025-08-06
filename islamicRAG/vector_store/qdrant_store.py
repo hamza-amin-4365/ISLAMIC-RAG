@@ -92,26 +92,34 @@ class QdrantVectorStore:
             if filter_conditions:
                 # Build Qdrant filter from conditions
                 search_filter = self._build_filter(filter_conditions)
-            
+
             results = self.client.search(
                 collection_name=self.collection_name,
                 query_vector=query_vector,
                 limit=top_k,
                 query_filter=search_filter
             )
-            
+
             documents = []
             for result in results:
-                doc = {
-                    "id": result.id,
-                    "content": result.payload["content"],
-                    "metadata": result.payload["metadata"],
-                    "score": result.score
-                }
-                documents.append(doc)
-            
+                try:
+                    # Safely extract payload data
+                    payload = result.payload if hasattr(result, 'payload') else {}
+
+                    doc = {
+                        "id": str(result.id),
+                        "content": payload.get("content", ""),
+                        "metadata": payload.get("metadata", {}),
+                        "score": float(result.score) if hasattr(result, 'score') else 0.0
+                    }
+                    documents.append(doc)
+                except Exception as doc_error:
+                    logger.warning(f"Failed to process search result: {doc_error}")
+                    continue
+
+            logger.info(f"Search returned {len(documents)} documents")
             return documents
-            
+
         except Exception as e:
             logger.error(f"Search failed: {e}")
             raise
@@ -149,10 +157,11 @@ class QdrantVectorStore:
         try:
             info = self.client.get_collection(self.collection_name)
             return {
-                "name": info.config.params.vectors.size,
+                "name": self.collection_name,
                 "vectors_count": info.vectors_count,
                 "points_count": info.points_count,
-                "status": info.status
+                "status": info.status,
+                "vector_size": info.config.params.vectors.size
             }
         except Exception as e:
             logger.error(f"Failed to get collection info: {e}")

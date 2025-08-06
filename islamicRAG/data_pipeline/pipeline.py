@@ -46,36 +46,46 @@ class DataPipeline:
 
 
     def _load_pdf(self, data_path: str, data_type: str) -> List[Dict[str, Any]]:
-        """Load PDF file and extract text."""
+        """Load PDF file and extract text, processing each page separately."""
         file_path = Path(data_path)
-
+        
+        # Validate file before processing
         if not file_path.exists():
             raise FileNotFoundError(f"PDF file not found: {data_path}")
-
+        
         if file_path.suffix.lower() != '.pdf':
             raise ValueError(f"Expected PDF file, got: {file_path.suffix}")
-
+        
+        documents = []
         try:
-            with open(file_path, 'rb') as f:
-                pdf_reader = PyPDF2.PdfReader(f)
-                content = ""
-
-                for page_num, page in enumerate(pdf_reader.pages):
-                    page_text = page.extract_text()
-                    if page_text.strip():
-                        content += f"\n--- Page {page_num + 1} ---\n{page_text}\n"
-
-                return [{
-                    'content': content.strip(),
-                    'metadata': {
-                        'source': str(file_path),
-                        'type': data_type,
-                        'total_pages': len(pdf_reader.pages)
-                    }
-                }]
-
+            with open(file_path, 'rb') as file:
+                pdf_reader = PyPDF2.PdfReader(file)
+                total_pages = len(pdf_reader.pages)
+                
+                # Process each page
+                for page_num in range(total_pages):
+                    text = pdf_reader.pages[page_num].extract_text()
+                    
+                    # Only add non-empty pages
+                    if text.strip():
+                        # Add page markers for context
+                        processed_text = f"--- Page {page_num + 1} ---\n{text.strip()}"
+                        
+                        documents.append({
+                            'content': processed_text,
+                            'metadata': {
+                                'source': str(file_path),
+                                'page': page_num + 1,
+                                'total_pages': total_pages,
+                                'type': data_type,
+                            }
+                        })
+                
+                logger.info(f"Successfully loaded {len(documents)} pages from {file_path}")
+                return documents
+                
         except Exception as e:
-            logger.error(f"Failed to extract text from PDF {file_path}: {e}")
+            logger.error(f"Failed to load PDF {file_path}: {e}")
             raise
     
     def _process_batch(self, documents: List[Dict[str, Any]]) -> None:
@@ -83,33 +93,63 @@ class DataPipeline:
         processed_docs = []
         
         for doc in documents:
-            # Extract content and metadata
-            content = doc.get('content', doc.get('text', ''))
-            metadata = doc.get('metadata', {})
-            
-            # Add document-level metadata
-            if 'source' not in metadata:
-                metadata['source'] = doc.get('source', 'unknown')
-            
-            # Chunk the document
-            chunks = self.chunker.chunk_text(content, metadata)
-            
-            # Generate embeddings for chunks
-            chunk_texts = [chunk['content'] for chunk in chunks]
-            embeddings = self.embedding_manager.embed_batch(chunk_texts)
-            
-            # Prepare documents for vector store
-            for chunk, embedding in zip(chunks, embeddings):
-                processed_doc = {
-                    'content': chunk['content'],
-                    'embedding': embedding,
-                    'metadata': chunk['metadata']
-                }
-                processed_docs.append(processed_doc)
+            try:
+                # Extract content and metadata
+                content = doc.get('content', doc.get('text', ''))
+                if not content.strip():
+                    logger.warning("Skipping empty document")
+                    continue
+                    
+                metadata = doc.get('metadata', {})
+                
+                # Add document-level metadata
+                if 'source' not in metadata:
+                    metadata['source'] = doc.get('source', 'unknown')
+                
+                # Chunk the document
+                chunks = self.chunker.chunk_text(content, metadata)
+                if not chunks:
+                    logger.warning(f"No chunks generated for document from {metadata.get('source', 'unknown')}")
+                    continue
+                
+                # Filter out empty chunks and their content
+                valid_chunks = []
+                valid_texts = []
+                for chunk in chunks:
+                    if chunk['content'].strip():
+                        valid_chunks.append(chunk)
+                        valid_texts.append(chunk['content'])
+                
+                if not valid_texts:
+                    logger.warning("No valid text chunks to process")
+                    continue
+                
+                # Generate embeddings for chunks
+                embeddings = self.embedding_manager.embed_batch(valid_texts)
+                
+                # Prepare documents for vector store
+                for chunk, embedding in zip(valid_chunks, embeddings):
+                    processed_doc = {
+                        'content': chunk['content'],
+                        'embedding': embedding,
+                        'metadata': chunk['metadata']
+                    }
+                    processed_docs.append(processed_doc)
+                    
+                logger.debug(f"Processed {len(valid_chunks)} chunks from document")
+                
+            except Exception as e:
+                logger.error(f"Failed to process document: {e}")
+                continue
         
         # Add to vector store
         if processed_docs:
-            self.vector_store.add_documents(processed_docs)
+            try:
+                self.vector_store.add_documents(processed_docs)
+                logger.info(f"Added {len(processed_docs)} documents to vector store")
+            except Exception as e:
+                logger.error(f"Failed to add documents to vector store: {e}")
+                raise
     
     def validate_document(self, doc: Dict[str, Any]) -> bool:
         """Validate document structure."""

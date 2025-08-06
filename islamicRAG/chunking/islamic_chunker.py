@@ -2,6 +2,7 @@
 
 import re
 from typing import List, Dict, Any
+from loguru import logger
 
 from ..core.config import ChunkingConfig
 
@@ -13,9 +14,28 @@ class IslamicChunker:
         self.config = config
 
         # Patterns for English Quran text structures
-        self.verse_pattern = re.compile(r'(\d+:\d+|\{\d+\}|\(\d+\))')
-        self.chapter_pattern = re.compile(r'(Chapter|Surah|Sura)\s+\d+', re.IGNORECASE)
-        self.page_pattern = re.compile(r'--- Page \d+ ---')
+        self.verse_pattern = re.compile(
+            r'(?:'
+            r'^\s*\d+\.\s|'  # Simple number at start of line like "1. "
+            r'\d+:\d+\s|'    # Standard format (2:255)
+            r'verse\s+\d+\.'  # Explicit verse mention
+            r')',
+            re.MULTILINE
+        )
+        
+        self.chapter_pattern = re.compile(
+            r'(?:'
+            r'^\s*\d+\.\s+[A-Z\s]+\s*\([a-z][a-z\-]+\)|'  # Format: "1. THE OPENING (al-Fatihah)"
+            r'(?:SURAH|Surah|سورة)\s+[A-Za-z\-]+|'  # Various Surah mentions
+            r'(?:Chapter|CHAPTER)\s+\d+'  # Chapter number format
+            r')',
+            re.MULTILINE | re.UNICODE
+        )
+        
+        # Additional pattern for bismillah which often starts chapters
+        self.bismillah_pattern = re.compile(
+            r'In the name of Allah,?\s+(?:the Gracious,?\s+the Merciful|the Most Gracious,?\s+the Most Merciful)'
+        )
     
     def chunk_text(self, text: str, metadata: Dict[str, Any] = None) -> List[Dict[str, Any]]:
         """Chunk text using English Quran-aware strategies."""
@@ -23,9 +43,16 @@ class IslamicChunker:
             metadata = {}
 
         text_type = metadata.get('type', 'general')
+        logger.debug(f"Chunking text of type: {text_type}")
+        logger.debug(f"First 200 chars of text: {text[:200]}")
 
+        # Fall back to general chunking if no verses found in Quran text
         if text_type == 'quran':
-            return self._chunk_quran(text, metadata)
+            chunks = self._chunk_quran(text, metadata)
+            if not chunks:
+                logger.warning("No verses found in Quran text, falling back to general chunking")
+                chunks = self._chunk_general(text, metadata)
+            return chunks
         else:
             return self._chunk_general(text, metadata)
     
@@ -33,40 +60,71 @@ class IslamicChunker:
         """Chunk Quran text respecting verse boundaries."""
         chunks = []
         
-        if self.config.respect_verse_boundaries:
-            # Split by verses
-            verses = self._split_by_verses(text)
+        if not self.config.respect_verse_boundaries:
+            logger.debug("Verse boundaries disabled, using general chunking")
+            return self._chunk_general(text, metadata)
+
+        # First try to find verses
+        verses = self._split_by_verses(text)
+        
+        if not verses:
+            logger.warning("No verses found in text, trying general chunking")
+            return self._chunk_general(text, metadata)
             
-            current_chunk = ""
-            current_verses = []
+        logger.info(f"Found {len(verses)} verses in text")
+        
+        # Create chunks with max 5 verses each or when size limit is reached
+        MAX_VERSES_PER_CHUNK = 5
+        current_chunk = ""
+        current_verses = []
+        current_chapter = None
+        verse_count = 0
+        
+        for verse_num, verse_text in verses:
+            # Check for chapter headers in verse text
+            chapter_match = self.chapter_pattern.search(verse_text)
+            if chapter_match:
+                current_chapter = chapter_match.group()
+                logger.debug(f"Found chapter: {current_chapter}")
             
-            for verse_num, verse_text in verses:
-                # Check if adding this verse would exceed chunk size
-                potential_chunk = current_chunk + f" {verse_text}"
-                
-                if len(potential_chunk.split()) > self.config.chunk_size and current_chunk:
-                    # Save current chunk
-                    chunks.append(self._create_chunk(
-                        current_chunk.strip(),
-                        {**metadata, 'verses': current_verses}
-                    ))
-                    
-                    # Start new chunk
-                    current_chunk = verse_text
-                    current_verses = [verse_num]
-                else:
-                    current_chunk = potential_chunk
-                    current_verses.append(verse_num)
+            # Check if adding this verse would exceed chunk size
+            potential_chunk = current_chunk + f"\n{verse_text}" if current_chunk else verse_text
             
-            # Add final chunk
-            if current_chunk.strip():
+            # Add metadata about verse location
+            verse_metadata = {
+                'verse_id': verse_num,
+                'chapter': current_chapter,
+                **metadata
+            }
+            
+            # Create new chunk if we hit size limit or max verses per chunk
+            if (len(potential_chunk.split()) > self.config.chunk_size and current_chunk) or \
+               verse_count >= MAX_VERSES_PER_CHUNK:
+                # Save current chunk
                 chunks.append(self._create_chunk(
                     current_chunk.strip(),
                     {**metadata, 'verses': current_verses}
                 ))
-        else:
-            chunks = self._chunk_general(text, metadata)
+                
+                # Start new chunk with current verse
+                current_chunk = verse_text
+                current_verses = [verse_metadata]
+                verse_count = 1
+            else:
+                current_chunk = potential_chunk
+                current_verses.append(verse_metadata)
+                verse_count += 1
+            
+            logger.debug(f"Current chunk has {verse_count} verses, {len(current_chunk.split())} words")
         
+        # Add final chunk
+        if current_chunk and current_chunk.strip():
+            chunks.append(self._create_chunk(
+                current_chunk.strip(),
+                {**metadata, 'verses': current_verses}
+            ))
+        
+        logger.info(f"Generated {len(chunks)} chunks from Quran text")
         return chunks
     
 
@@ -86,15 +144,51 @@ class IslamicChunker:
     def _split_by_verses(self, text: str) -> List[tuple]:
         """Split text by verse numbers."""
         verses = []
-        parts = self.verse_pattern.split(text)
+        current_chapter = None
+        lines = text.split('\n')
         
-        current_verse = None
-        for part in parts:
-            if self.verse_pattern.match(part):
-                current_verse = part
-            elif current_verse and part.strip():
-                verses.append((current_verse, part.strip()))
-                current_verse = None
+        for i, line in enumerate(lines):
+            line = line.strip()
+            if not line:
+                continue
+            
+            # Check for chapter header
+            chapter_match = self.chapter_pattern.match(line)
+            if chapter_match:
+                current_chapter = line.strip()
+                logger.debug(f"Found chapter: {current_chapter}")
+                continue
+            
+            # Check for verse number at start of line
+            verse_match = self.verse_pattern.match(line)
+            if verse_match:
+                verse_num = verse_match.group().strip()
+                # Get the rest of the line after the verse number
+                verse_text = line[len(verse_match.group()):].strip()
+                
+                # If it's a multi-line verse, collect continuing lines
+                while i + 1 < len(lines) and lines[i + 1].strip() and not self.verse_pattern.match(lines[i + 1]):
+                    i += 1
+                    verse_text += " " + lines[i].strip()
+                
+                if verse_text:
+                    metadata = {
+                        'verse_number': verse_num.rstrip('.').strip(),
+                        'chapter': current_chapter
+                    }
+                    
+                    # Special handling for Bismillah
+                    if self.bismillah_pattern.match(verse_text):
+                        metadata['is_bismillah'] = True
+                    
+                    verses.append((verse_num, verse_text))
+                    logger.debug(f"Found verse {verse_num}: {verse_text[:50]}...")
+        
+        if not verses:
+            logger.warning("No verses found with the current patterns")
+            logger.debug(f"Text sample: {text[:200]}")
+        else:
+            logger.info(f"Successfully split text into {len(verses)} verses")
         
         return verses
     
