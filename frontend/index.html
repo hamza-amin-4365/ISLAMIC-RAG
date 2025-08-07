@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Islamic API Frontend</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <header>
+        <h1>Islamic API Frontend</h1>
+        <p>Query the Islamic RAG API for answers to your questions</p>
+    </header>
+
+    <main>
+        <section class="query-section" aria-label="Query input section">
+            <form id="query-form" role="form">
+                <div class="input-group">
+                    <label for="question">Enter your question:</label>
+                    <textarea 
+                        id="question" 
+                        name="question" 
+                        placeholder="Ask a question about Islamic topics..." 
+                        required
+                        aria-describedby="question-help"
+                        rows="4"
+                        maxlength="1000">
+                    </textarea>
+                    <small id="question-help" class="help-text">Ask any question about Islamic topics, teachings, or practices.</small>
+                </div>
+                <button type="submit" id="submit-btn" aria-describedby="submit-help">Submit Query</button>
+                <small id="submit-help" class="help-text" style="display: none;">Please enter a question before submitting.</small>
+            </form>
+        </section>
+
+        <section class="loading-section" id="loading" style="display: none;" aria-live="polite" aria-label="Loading indicator">
+            <div class="spinner" aria-hidden="true"></div>
+            <p>Processing your query...</p>
+        </section>
+
+        <section class="results-section" id="results" style="display: none;" aria-live="polite" aria-label="Query results">
+            <h2>Answer</h2>
+            <div id="answer-content" role="region" aria-label="Answer content"></div>
+            
+            <details class="sources-section">
+                <summary>Sources</summary>
+                <div id="sources-content" role="region" aria-label="Source references"></div>
+            </details>
+        </section>
+
+        <section class="error-section" id="error" style="display: none;" aria-live="assertive" aria-label="Error messages" role="alert">
+            <h2>Error</h2>
+            <div id="error-content"></div>
+            <button type="button" id="retry-btn" style="display: none;">Try Again</button>
+        </section>
+    </main>
+
+    <footer>
+        <p>&copy; 2025 Islamic API Frontend</p>
+    </footer>
+
+    <script src="script.js"></script>
+</body>
+</html>
